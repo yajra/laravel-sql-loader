@@ -1,3 +1,10 @@
+# [1.11.0](https://github.com/yajra/laravel-sql-loader/compare/v1.10.0...v1.11.0) (2026-12-26)
+
+
+### Features
+
+* add Laravel 13 support ([119c399](https://github.com/yajra/laravel-sql-loader/commit/119c399a9c56272d889f57a97a59e31b1c843810))
+
 # [1.10.0](https://github.com/yajra/laravel-sql-loader/compare/v1.9.0...v1.10.0) (2026-05-05)
 
 
