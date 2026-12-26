@@ -6,6 +6,8 @@ parameters:
     level: 8
     paths:
         - src
+    configDirectories:
+        - src/config
     ignoreErrors:
         - identifier: missingType.generics
         - identifier: missingType.iterableValue
