@@ -65,4 +65,13 @@ describe('CSV File', function () {
             'PHONE',
         ]);
     });
+
+    test('it returns an empty header when the first line is blank', function () {
+        $path = storage_path('blank-header.csv');
+        file_put_contents($path, PHP_EOL.'1,John'.PHP_EOL);
+
+        expect(CsvFile::make($path, 'r')->getHeaders())->toBe(['']);
+
+        unlink($path);
+    });
 });
