@@ -183,7 +183,7 @@ class SQLLoader
         }
 
         if ($this->deleteFiles) {
-            if ($this->logPath && File::exists($this->logPath)) {
+            if ($this->logPath && File::isFile($this->logPath)) {
                 $this->logs = File::get($this->logPath);
             }
 
@@ -331,25 +331,22 @@ class SQLLoader
     }
 
     /**
-     * Delete generated files after execution.
+     * Delete generated files after execution. Data files are kept unless the load was successful.
      */
     protected function deleteGeneratedFiles(): void
     {
-        if ($this->logPath && File::exists($this->logPath)) {
+        if ($this->logPath && File::isFile($this->logPath)) {
             File::delete($this->logPath);
         }
 
-        foreach ($this->inputFiles as $inputFile) {
-            if ($inputFile->path !== '*') {
-                File::delete($inputFile->path);
-            }
-
-            if ($inputFile->badFile && File::exists($inputFile->badFile)) {
-                File::delete($inputFile->badFile);
-            }
-
-            if ($inputFile->discardFile && File::exists($inputFile->discardFile)) {
-                File::delete($inputFile->discardFile);
+        // Keep the data files when rows were not loaded or were rejected, so nothing is lost.
+        if ($this->successful()) {
+            foreach ($this->inputFiles as $inputFile) {
+                foreach ([$inputFile->path, $inputFile->badFile, $inputFile->discardFile] as $file) {
+                    if ($file && $file !== '*' && File::isFile($file)) {
+                        File::delete($file);
+                    }
+                }
             }
         }
 
@@ -460,7 +457,7 @@ class SQLLoader
             return $this->logs;
         }
 
-        if ($this->logPath && File::exists($this->logPath)) {
+        if ($this->logPath && File::isFile($this->logPath)) {
             return File::get($this->logPath);
         }
 

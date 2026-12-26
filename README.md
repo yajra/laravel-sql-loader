@@ -265,6 +265,18 @@ $loader->logsTo(storage_path('logs/employees.log'));
 
 The `.log` extension is added when the file name has no extension.
 
+The directory must already exist, otherwise the load fails.
+
+### Delete Files After Run
+
+You can delete the input, bad, discard, log and control files after the execution using the `deleteFilesAfterRun` method.
+
+```php
+$loader->deleteFilesAfterRun();
+```
+
+The input, bad and discard files are kept when the load is not fully successful, for example when `sqlldr` fails or rejects some rows. Files matched by a wildcard path are not deleted. The logs are still available using the `logs` method.
+
 ### Custom Control File
 
 You can use a custom control file by passing the control file name to the `as` method.
@@ -293,10 +305,10 @@ The database password is hidden in these exceptions, in the process result and i
 
 ### Execution Result
 
-You can check if the execution was successful using the `successfull` method.
+You can check if the execution was successful using the `successful` method.
 
 ```php
-if ($loader->successfull()) {
+if ($loader->successful()) {
     return 'Data loaded successfully!';
 }
 ```

@@ -478,6 +478,58 @@ describe('SQL Loader', function () {
         Process::assertRan(fn (PendingProcess $process) => in_array("log={$log}", $process->command, true));
     });
 
+    test('it deletes the data files only when the load is successful', function (int $exitCode, bool $deleted) {
+        Process::fake(['*' => Process::result(exitCode: $exitCode)]);
+
+        $directory = sys_get_temp_dir().'/sql-loader-'.uniqid();
+        File::makeDirectory($directory);
+        $files = ["{$directory}/users.csv", "{$directory}/users.bad", "{$directory}/users.dis"];
+        $log = "{$directory}/users.log";
+
+        foreach ([...$files, $log] as $file) {
+            File::put($file, 'content');
+        }
+
+        try {
+            $loader = SQLLoader::make()
+                ->inFile(...$files)
+                ->as('users.ctl')
+                ->logsTo($log)
+                ->deleteFilesAfterRun()
+                ->into('users', ['name', 'email']);
+            $loader->execute();
+
+            foreach ($files as $file) {
+                expect(File::exists($file))->toBe(! $deleted);
+            }
+
+            expect(File::exists($log))->toBeFalse()
+                ->and($loader->logs())->toBe('content')
+                ->and(Storage::disk('local')->exists('users.ctl'))->toBeFalse();
+        } finally {
+            File::deleteDirectory($directory);
+        }
+    })->with([
+        'success' => [0, true],
+        'failure' => [1, false],
+        'rejected rows' => [2, false],
+    ]);
+
+    test('it does not read or delete the null device', function () {
+        Process::fake();
+        File::partialMock()->shouldNotReceive('delete')->with('/dev/null');
+
+        $loader = SQLLoader::make()
+            ->inFile('*')
+            ->as('users.ctl')
+            ->logsTo('/dev/null')
+            ->deleteFilesAfterRun()
+            ->into('users', ['name', 'email']);
+        $loader->execute();
+
+        expect($loader->logs())->toBe('No log file available');
+    });
+
     test('it reads wildcard headers from the first matching file', function () {
         Process::fake();
 
