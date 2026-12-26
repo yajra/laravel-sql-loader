@@ -1,3 +1,13 @@
+## [1.11.1](https://github.com/yajra/laravel-sql-loader/compare/v1.11.0...v1.11.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* correct log path, wildcard headers and password handling ([2ff72e3](https://github.com/yajra/laravel-sql-loader/commit/2ff72e3638733f2950276fbd8b7761ece0f05dc9)), closes [#26](https://github.com/yajra/laravel-sql-loader/issues/26)
+* escape backslashes in passwords and paths ([7712ac7](https://github.com/yajra/laravel-sql-loader/commit/7712ac777d8a56ba470044807017698e5b8fb205))
+* keep data files when a load is not successful ([9e3dd5a](https://github.com/yajra/laravel-sql-loader/commit/9e3dd5a52b9b31fb8b405b6fdee7b7c6cb4af79a))
+* stop Mode::INSERT from truncating the table ([a3a161f](https://github.com/yajra/laravel-sql-loader/commit/a3a161f703c1fcc39a05424546fadfa968f7a55c))
+
 # [1.11.0](https://github.com/yajra/laravel-sql-loader/compare/v1.10.0...v1.11.0) (2026-12-26)
 
 
