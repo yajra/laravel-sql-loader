@@ -6,6 +6,8 @@ namespace Yajra\SQLLoader;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Process\ProcessResult as IlluminateProcessResult;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -15,6 +17,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
+use Symfony\Component\Process\Exception\ProcessStartFailedException;
+use Symfony\Component\Process\Exception\RuntimeException;
 
 class SQLLoader
 {
@@ -165,7 +169,18 @@ class SQLLoader
             throw new InvalidArgumentException('Input file is required.');
         }
 
-        $this->result = Process::timeout($timeout)->run($this->buildCommand());
+        $command = $this->buildCommand();
+
+        try {
+            $this->result = $this->maskResult(Process::timeout($timeout)->run($command));
+        } catch (ProcessTimedOutException $e) {
+            // The original exceptions are not chained because their messages include the password.
+            throw new SQLLoaderTimedOutException($this->maskedCommand(), $timeout, $this->maskResult($e->result));
+        } catch (ProcessStartFailedException $e) {
+            $error = Str::afterLast($e->getMessage(), 'Error: ');
+
+            throw new RuntimeException("Unable to start [{$this->maskedCommand()}]: {$error}");
+        }
 
         if ($this->deleteFiles) {
             if ($this->logPath && File::exists($this->logPath)) {
@@ -180,24 +195,68 @@ class SQLLoader
 
     /**
      * Build SQL Loader command.
+     *
+     * @return array<int, string>
      */
-    protected function buildCommand(): string
+    protected function buildCommand(): array
     {
         $filesystem = $this->getDisk();
 
         $file = $this->getControlFile();
         $filesystem->put($file, $this->buildControlFile());
-        $tns = $this->buildTNS();
-        $binary = $this->getSqlLoaderBinary();
-        $filePath = $filesystem->path($file);
 
-        $command = "$binary userid=$tns control={$filePath}";
         if (! $this->logPath) {
-            $this->logPath = str_replace('.ctl', '.log', (string) $filePath);
-            $command .= " log={$this->logPath}";
+            $this->logPath = str_replace('.ctl', '.log', (string) $filesystem->path($file));
         }
 
-        return $command;
+        return $this->commandArguments($this->buildTNS());
+    }
+
+    /**
+     * Get the command arguments for the given connect string.
+     *
+     * @return array<int, string>
+     */
+    protected function commandArguments(string $userid): array
+    {
+        return [
+            $this->getSqlLoaderBinary(),
+            'userid='.$userid,
+            'control='.$this->quotePath((string) $this->getDisk()->path($this->getControlFile())),
+            'log='.$this->quotePath((string) $this->logPath),
+        ];
+    }
+
+    /**
+     * Quote paths that sqlldr would otherwise split into multiple values.
+     */
+    protected function quotePath(string $path): string
+    {
+        if (preg_match('/[\s,=()\'"]/', $path) !== 1) {
+            return $path;
+        }
+
+        $quote = str_contains($path, "'") ? '"' : "'";
+
+        return $quote.$path.$quote;
+    }
+
+    /**
+     * Get the command to print in messages, with the password hidden.
+     */
+    protected function maskedCommand(): string
+    {
+        return implode(' ', $this->commandArguments(TnsBuilder::make($this->getConnection(), hidePassword: true)));
+    }
+
+    /**
+     * Hide the password in the command reported by the process result.
+     */
+    protected function maskResult(ProcessResult $result): ProcessResult
+    {
+        return $result instanceof IlluminateProcessResult
+            ? new SQLLoaderProcessResult($result, $this->maskedCommand())
+            : $result;
     }
 
     /**
@@ -319,7 +378,10 @@ class SQLLoader
      */
     public function logsTo(string $path): static
     {
-        $this->logPath = $path;
+        // sqlldr appends .log when the file name has no extension.
+        $needsExtension = $path !== '' && $path !== '/dev/null' && ! str_contains(basename($path), '.');
+
+        $this->logPath = $needsExtension ? $path.'.log' : $path;
 
         return $this;
     }
@@ -341,7 +403,9 @@ class SQLLoader
      */
     public function debug(): string
     {
-        $debug = 'Command:'.PHP_EOL.$this->buildCommand().PHP_EOL.PHP_EOL;
+        $this->buildCommand();
+
+        $debug = 'Command:'.PHP_EOL.$this->maskedCommand().PHP_EOL.PHP_EOL;
         $debug .= 'Control File:'.PHP_EOL.$this->buildControlFile().PHP_EOL;
 
         if ($this->result) {
@@ -453,16 +517,31 @@ class SQLLoader
 
         $path = $this->inputFiles[0]->path;
         if (Str::contains($path, ['*', '?'])) {
-            $files = File::allFiles(dirname($path));
-
-            $headers = CsvFile::make($files[0]->getPathname(), 'r')->getHeaders();
-        } else {
-            $headers = CsvFile::make($this->inputFiles[0]->path, 'r')->getHeaders();
+            $path = $this->firstMatchingFile($path);
         }
 
-        $this->defaultColumns = $headers;
+        $this->defaultColumns = CsvFile::make($path, 'r')->getHeaders();
 
         return $this;
+    }
+
+    /**
+     * Get the first file, by name, that matches the wildcard pattern.
+     */
+    protected function firstMatchingFile(string $pattern): string
+    {
+        // Only * and ? are wildcards in SQL*Loader, so match brackets and backslashes literally.
+        $glob = strtr($pattern, ['[' => '[[]', '\\' => DIRECTORY_SEPARATOR === '\\' ? '/' : '\\\\']);
+
+        $files = array_values(array_filter(glob($glob) ?: [], is_file(...)));
+
+        if (! $files) {
+            throw new InvalidArgumentException("No files match [{$pattern}].");
+        }
+
+        sort($files, SORT_STRING);
+
+        return $files[0];
     }
 
     /**

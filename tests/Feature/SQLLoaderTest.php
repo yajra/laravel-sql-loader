@@ -1,10 +1,17 @@
 <?php
 
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Process\Exceptions\ProcessFailedException;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Exception\ProcessStartFailedException;
+use Symfony\Component\Process\Exception\RuntimeException;
+use Symfony\Component\Process\Process as SymfonyProcess;
 use Yajra\SQLLoader\SQLLoader;
+use Yajra\SQLLoader\SQLLoaderTimedOutException;
 use Yajra\SQLLoader\TnsBuilder;
 
 describe('SQL Loader', function () {
@@ -63,7 +70,7 @@ describe('SQL Loader', function () {
 
             $controlFile = Storage::disk('local')->path('users.ctl');
 
-            return str_contains((string) $process->command, "sqlldr userid={$username}/{$password}@{$host}:{$port}/{$database} control={$controlFile}");
+            return str_contains(implode(' ', $process->command), "sqlldr userid={$username}/{$password}@{$host}:{$port}/{$database} control={$controlFile}");
         });
     });
 
@@ -80,7 +87,7 @@ describe('SQL Loader', function () {
             $tns = TnsBuilder::make();
             $controlFile = Storage::disk('local')->path('users.ctl');
 
-            return str_contains((string) $process->command, "sqlldr userid={$tns} control={$controlFile}");
+            return str_contains(implode(' ', $process->command), "sqlldr userid={$tns} control={$controlFile}");
         });
     });
 
@@ -98,7 +105,7 @@ describe('SQL Loader', function () {
             $tns = TnsBuilder::make();
             $controlFile = Storage::disk('local')->path('users.ctl');
 
-            return str_contains((string) $process->command, "sqlldr userid={$tns} control={$controlFile}");
+            return str_contains(implode(' ', $process->command), "sqlldr userid={$tns} control={$controlFile}");
         });
     });
 
@@ -120,7 +127,7 @@ describe('SQL Loader', function () {
             $database = config('database.connections.mysql.database');
             $controlFile = Storage::disk('local')->path('users.ctl');
 
-            return str_contains((string) $process->command, "sqlldr userid={$username}/{$password}@{$host}:{$port}/{$database} control={$controlFile}");
+            return str_contains(implode(' ', $process->command), "sqlldr userid={$username}/{$password}@{$host}:{$port}/{$database} control={$controlFile}");
         });
     });
 
@@ -282,4 +289,220 @@ describe('SQL Loader', function () {
             ->toContain('"EMAIL"')
             ->toContain(')');
     });
+
+    test('it always passes the log path', function () {
+        Process::fake();
+
+        $log = sys_get_temp_dir().'/custom.log';
+
+        $loader = SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->logsTo($log)
+            ->into('users', ['name', 'email']);
+
+        $loader->execute();
+        $loader->execute();
+
+        Process::assertRanTimes(fn (PendingProcess $process) => in_array("log={$log}", $process->command, true), 2);
+    });
+
+    test('it passes the default log path on every run', function () {
+        Process::fake();
+
+        $loader = SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->into('users', ['name', 'email']);
+
+        $loader->execute();
+        $loader->execute();
+
+        $log = Storage::disk('local')->path('users.log');
+
+        Process::assertRanTimes(fn (PendingProcess $process) => in_array("log={$log}", $process->command, true), 2);
+    });
+
+    test('it quotes log paths with spaces', function () {
+        Process::fake();
+
+        SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->logsTo('/tmp/my logs/users.log')
+            ->into('users', ['name', 'email'])
+            ->execute();
+
+        Process::assertRan(fn (PendingProcess $process) => in_array("log='/tmp/my logs/users.log'", $process->command, true));
+    });
+
+    test('it passes special character passwords as a single argument', function () {
+        Process::fake();
+        config(['database.connections.special' => config('database.connections.oracle')]);
+
+        $loader = SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->connection('special')
+            ->into('users', ['name', 'email']);
+
+        // Changed after into(), which connects to the database.
+        config(['database.connections.special.password' => "p@s/s w'd;\$HOME"]);
+        $loader->execute();
+
+        Process::assertRan(fn (PendingProcess $process) => $process->command[1] === 'userid=system/"p@s/s w\'d;$HOME"@localhost:1521/xe');
+
+        expect($loader->debug())
+            ->toContain('userid=system/********@localhost:1521/xe')
+            ->not->toContain('p@s/s');
+    });
+
+    test('it hides the password when the process times out', function () {
+        $binary = sys_get_temp_dir().'/sqlldr-'.uniqid();
+        file_put_contents($binary, "#!/bin/sh\nexec sleep 5\n");
+        chmod($binary, 0755);
+
+        config([
+            'sql-loader.sqlldr' => $binary,
+            'database.connections.special' => config('database.connections.oracle'),
+        ]);
+
+        try {
+            $loader = SQLLoader::make()
+                ->inFile(__DIR__.'/../data/users.dat')
+                ->as('users.ctl')
+                ->connection('special')
+                ->into('users', ['name', 'email']);
+
+            // Changed after into(), which connects to the database.
+            config(['database.connections.special.password' => 'secret@password']);
+            $loader->execute(1);
+
+            $this->fail('Expected a timeout.');
+        } catch (ProcessTimedOutException $e) {
+            expect($e->getMessage())
+                ->toContain('userid=system/********@localhost:1521/xe')
+                ->toContain('exceeded the timeout of 1 seconds')
+                ->not->toContain('secret')
+                ->and($e->getPrevious())->toBeNull()
+                ->and($e)->toBeInstanceOf(SQLLoaderTimedOutException::class)
+                ->and($e->exceededTimeout())->toBe(1.0)
+                ->and($e->result->command())->not->toContain('secret');
+        } finally {
+            unlink($binary);
+        }
+    });
+
+    test('it hides the password when the process fails to start', function () {
+        Process::fake(fn (PendingProcess $process) => throw new ProcessStartFailedException(
+            new SymfonyProcess($process->command), 'No such file or directory'
+        ));
+
+        config(['database.connections.special' => config('database.connections.oracle')]);
+
+        $loader = SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->connection('special')
+            ->into('users', ['name', 'email']);
+
+        // Changed after into(), which connects to the database.
+        config(['database.connections.special.password' => 'secret@password']);
+
+        try {
+            $loader->execute();
+
+            $this->fail('Expected a start failure.');
+        } catch (RuntimeException $e) {
+            expect($e->getMessage())
+                ->toContain('userid=system/********@localhost:1521/xe')
+                ->toEndWith(']: No such file or directory')
+                ->not->toContain('secret')
+                ->and($e->getPrevious())->toBeNull();
+        }
+    });
+
+    test('it hides the password in the process result', function () {
+        config([
+            'sql-loader.sqlldr' => PHP_OS_FAMILY === 'Darwin' ? '/usr/bin/false' : '/bin/false',
+            'database.connections.special' => config('database.connections.oracle'),
+        ]);
+
+        $loader = SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->connection('special')
+            ->into('users', ['name', 'email']);
+
+        // Changed after into(), which connects to the database.
+        config(['database.connections.special.password' => 'secret@password']);
+        $result = $loader->execute();
+
+        expect($result->exitCode())->toBe(1)
+            ->and($result->command())->toContain('userid=system/********@')->not->toContain('secret')
+            ->and(fn () => $result->throw())->toThrow(function (ProcessFailedException $e) {
+                expect($e->getMessage())->toContain('********')->not->toContain('secret');
+            });
+    });
+
+    test('it adds the log extension like sqlldr does', function (string $path, string $expected) {
+        Process::fake();
+
+        SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->logsTo($path)
+            ->into('users', ['name', 'email'])
+            ->execute();
+
+        Process::assertRan(fn (PendingProcess $process) => in_array("log={$expected}", $process->command, true));
+    })->with([
+        'no extension' => ['/tmp/v1.2/users', '/tmp/v1.2/users.log'],
+        'other extension' => ['/tmp/users.txt', '/tmp/users.txt'],
+        'trailing dot' => ['/tmp/users.', '/tmp/users.'],
+        'null device' => ['/dev/null', '/dev/null'],
+    ]);
+
+    test('it uses the default log path when the path is empty', function () {
+        Process::fake();
+
+        SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->logsTo('')
+            ->into('users', ['name', 'email'])
+            ->execute();
+
+        $log = Storage::disk('local')->path('users.log');
+
+        Process::assertRan(fn (PendingProcess $process) => in_array("log={$log}", $process->command, true));
+    });
+
+    test('it reads wildcard headers from the first matching file', function () {
+        Process::fake();
+
+        $directory = sys_get_temp_dir().'/sql-loader-[1]-'.uniqid();
+        File::makeDirectory($directory.'/a', recursive: true);
+        File::put($directory.'/a.txt', "wrong\n");
+        File::put($directory.'/a/a.csv', "nested\n");
+        File::put($directory.'/users-2.csv', "second\n");
+        File::put($directory.'/users-1.csv', "name,email\n");
+
+        try {
+            $loader = SQLLoader::make()
+                ->inFile($directory.'/*.csv')
+                ->withHeaders()
+                ->into('users');
+
+            expect($loader->tables[0]->columns)->toBe(['"NAME"', '"EMAIL"']);
+        } finally {
+            File::deleteDirectory($directory);
+        }
+    });
+
+    test('it throws an error when no file matches the wildcard', function () {
+        SQLLoader::make()
+            ->inFile(__DIR__.'/../data/wildcard/*.csv')
+            ->withHeaders();
+    })->throws(InvalidArgumentException::class, 'No files match [');
 });
