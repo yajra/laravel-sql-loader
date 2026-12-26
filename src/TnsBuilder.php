@@ -29,6 +29,7 @@ class TnsBuilder
             return $password;
         }
 
-        return '"'.$password.'"';
+        // sqlldr treats backslashes as escape characters only before a quote, including the closing one.
+        return '"'.preg_replace('/\\\\+(?=[\'"]|\z)/', '$0$0', $password).'"';
     }
 }

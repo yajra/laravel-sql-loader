@@ -232,6 +232,11 @@ class SQLLoader
      */
     protected function quotePath(string $path): string
     {
+        // sqlldr treats a backslash as an escape character. On Windows, it is the directory separator.
+        if (DIRECTORY_SEPARATOR === '/') {
+            $path = str_replace('\\', '\\\\', $path);
+        }
+
         if (preg_match('/[\s,=()\'"]/', $path) !== 1) {
             return $path;
         }

@@ -34,6 +34,9 @@ describe('TNS Builder', function () {
         'special' => ["p@s/s w'd", "\"p@s/s w'd\""],
         'leading digit' => ['123secret', '"123secret"'],
         'empty' => ['', ''],
+        'inner backslash' => ['a\b', '"a\b"'],
+        'trailing backslashes' => ['a\b\\\\', '"a\b\\\\\\\\"'],
+        'backslash before a quote' => ["a\\'b", "\"a\\\\'b\""],
         'already quoted' => ['"p@ss"', '"p@ss"'],
     ]);
 

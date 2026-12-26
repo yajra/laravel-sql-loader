@@ -478,6 +478,19 @@ describe('SQL Loader', function () {
         Process::assertRan(fn (PendingProcess $process) => in_array("log={$log}", $process->command, true));
     });
 
+    test('it escapes backslashes in paths', function () {
+        Process::fake();
+
+        SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->as('users.ctl')
+            ->logsTo('/tmp/a\b.log')
+            ->into('users', ['name', 'email'])
+            ->execute();
+
+        Process::assertRan(fn (PendingProcess $process) => in_array('log=/tmp/a\\\\b.log', $process->command, true));
+    })->skip(DIRECTORY_SEPARATOR !== '/', 'Backslash is the directory separator on Windows.');
+
     test('it deletes the data files only when the load is successful', function (int $exitCode, bool $deleted) {
         Process::fake(['*' => Process::result(exitCode: $exitCode)]);
 
