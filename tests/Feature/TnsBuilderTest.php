@@ -24,4 +24,23 @@ describe('TNS Builder', function () {
 
         assertEquals("$username/$password@$host:$port/$database", TnsBuilder::make('mysql'));
     });
+
+    test('it quotes passwords with special characters', function (string $password, string $expected) {
+        config(['database.connections.oracle.password' => $password]);
+
+        assertEquals("system/{$expected}@localhost:1521/xe", TnsBuilder::make());
+    })->with([
+        'plain' => ['Oracle_1$#', 'Oracle_1$#'],
+        'special' => ["p@s/s w'd", "\"p@s/s w'd\""],
+        'leading digit' => ['123secret', '"123secret"'],
+        'empty' => ['', ''],
+        'inner backslash' => ['a\b', '"a\b"'],
+        'trailing backslashes' => ['a\b\\\\', '"a\b\\\\\\\\"'],
+        'backslash before a quote' => ["a\\'b", "\"a\\\\'b\""],
+        'already quoted' => ['"p@ss"', '"p@ss"'],
+    ]);
+
+    test('it can hide the password', function () {
+        assertEquals('system/********@localhost:1521/xe', TnsBuilder::make(hidePassword: true));
+    });
 });

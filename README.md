@@ -21,6 +21,7 @@ A Laravel package that allows you to easily load data into Oracle database using
   - For example, if you installed the Oracle Instant Client with Tools Package in `/usr/local/oracle/instantclient_19_6`, the `sqlldr` executable will be located in `/usr/local/oracle/instantclient_19_6/sqlldr`.
   - You can also add the path to the `sqlldr` executable to your system's PATH environment variable.
   - You can also set the path to the `sqlldr` executable in the `.env` file using the `SQL_LOADER_PATH` key.
+    The value must be only the path to the executable, because the command does not run through a shell. To use a command such as `docker exec oracle sqlldr` or to set environment variables, point the path to a wrapper script.
   - You can also set the path to the `sqlldr` executable in the `config/sql-loader.php` file using the `sqlldr` key.
   - You can symlink the `sqlldr` executable to `/usr/local/bin` using the following command:
     ```bash
@@ -75,10 +76,13 @@ Route::get('sql-loader', function () {
 
 The default execution mode is `Mode::APPEND`. The package supports the following execution mode:
 
-- `Yajra\SQLLoader\Mode::INSERT` - Insert data into table.
+- `Yajra\SQLLoader\Mode::INSERT` - Insert data into an empty table. The load fails if the table has rows.
 - `Yajra\SQLLoader\Mode::APPEND` - Append data to table.
 - `Yajra\SQLLoader\Mode::REPLACE` - Replace data in table.
 - `Yajra\SQLLoader\Mode::TRUNCATE` - Truncate table then insert data.
+
+> [!IMPORTANT]
+> `Mode::INSERT` used to truncate the table before loading. If you relied on it to reload a table, use `Mode::TRUNCATE` instead. A failed load does not throw an exception, so check `successful()` after `execute()`.
 
 ## Date Formats
 
@@ -175,7 +179,7 @@ $loader->inFile(database_path('files/users.csv'))
 
 ### Wildcard Path with Headers
 
-When using a wildcard path, the first file is assumed to contain the headers. The succeeding files should not have headers or it will be reported as a bad record.
+When using a wildcard path, the first matching file, sorted by name, is assumed to contain the headers. An exception is thrown when no file matches. The succeeding files should not have headers or it will be reported as a bad record.
 
 ```php
 $loader->inFile(database_path('files/*.csv'))
@@ -253,6 +257,26 @@ You can get the logs of the execution using the `logs` method.
 return nl2br($loader->logs());
 ```
 
+By default, the log is written beside the control file. You can set the log file path using the `logsTo` method.
+
+```php
+$loader->logsTo(storage_path('logs/employees.log'));
+```
+
+The `.log` extension is added when the file name has no extension.
+
+The directory must already exist, otherwise the load fails.
+
+### Delete Files After Run
+
+You can delete the input, bad, discard, log and control files after the execution using the `deleteFilesAfterRun` method.
+
+```php
+$loader->deleteFilesAfterRun();
+```
+
+The input, bad and discard files are kept when the load is not fully successful, for example when `sqlldr` fails or rejects some rows. Files matched by a wildcard path are not deleted. The logs are still available using the `logs` method.
+
 ### Custom Control File
 
 You can use a custom control file by passing the control file name to the `as` method.
@@ -275,12 +299,16 @@ You can also set the execution timeout in seconds. Default is 3600 seconds / 1 h
 $loader->execute(60);
 ```
 
+An `Illuminate\Process\Exceptions\ProcessTimedOutException` is thrown when the timeout is exceeded. A `Symfony\Component\Process\Exception\RuntimeException` may be thrown when the `sqlldr` executable cannot be started, depending on the platform and PHP version. Otherwise, the result has a non-zero exit code, such as 126 or 127.
+
+The database password is hidden in these exceptions, in the process result and in the `debug` output.
+
 ### Execution Result
 
-You can check if the execution was successful using the `successfull` method.
+You can check if the execution was successful using the `successful` method.
 
 ```php
-if ($loader->successfull()) {
+if ($loader->successful()) {
     return 'Data loaded successfully!';
 }
 ```
