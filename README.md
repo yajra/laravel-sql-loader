@@ -76,10 +76,13 @@ Route::get('sql-loader', function () {
 
 The default execution mode is `Mode::APPEND`. The package supports the following execution mode:
 
-- `Yajra\SQLLoader\Mode::INSERT` - Insert data into table.
+- `Yajra\SQLLoader\Mode::INSERT` - Insert data into an empty table. The load fails if the table has rows.
 - `Yajra\SQLLoader\Mode::APPEND` - Append data to table.
 - `Yajra\SQLLoader\Mode::REPLACE` - Replace data in table.
 - `Yajra\SQLLoader\Mode::TRUNCATE` - Truncate table then insert data.
+
+> [!IMPORTANT]
+> `Mode::INSERT` used to truncate the table before loading. If you relied on it to reload a table, use `Mode::TRUNCATE` instead. A failed load does not throw an exception, so check `successful()` after `execute()`.
 
 ## Date Formats
 

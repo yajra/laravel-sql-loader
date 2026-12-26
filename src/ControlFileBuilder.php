@@ -69,10 +69,7 @@ class ControlFileBuilder implements Stringable
 
     protected function method(): string
     {
-        return in_array($this->loader->mode, [
-            Mode::INSERT,
-            Mode::TRUNCATE,
-        ]) ? Mode::TRUNCATE->value : $this->loader->mode->value;
+        return $this->loader->mode->value;
     }
 
     protected function inserts(): string

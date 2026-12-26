@@ -1,6 +1,7 @@
 <?php
 
 use Yajra\SQLLoader\ControlFileBuilder;
+use Yajra\SQLLoader\Mode;
 use Yajra\SQLLoader\SQLLoader;
 
 describe('Control File Builder', function () {
@@ -120,4 +121,13 @@ describe('Control File Builder', function () {
             ->and($controlFile)->toContain('2,name-2,email-2')
             ->and($controlFile)->toContain('3,"name,-2","email""-2"');
     });
+
+    test('it uses the selected mode', function (Mode $mode) {
+        $loader = SQLLoader::make()
+            ->inFile(__DIR__.'/../data/users.dat')
+            ->mode($mode)
+            ->into('users', ['name', 'email']);
+
+        expect(explode(PHP_EOL, $loader->buildControlFile()))->toContain($mode->value);
+    })->with(Mode::cases());
 });
