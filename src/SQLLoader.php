@@ -6,6 +6,7 @@ namespace Yajra\SQLLoader;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -101,15 +102,15 @@ class SQLLoader
 
     public function createColumnsFromHeaders(string $table, array $columns): array
     {
-        $columns = array_map('strtolower', $columns);
+        $columns = array_map(strtolower(...), $columns);
+
+        /** @var Collection<int, array<string, mixed>> $schemaColumns */
         $schemaColumns = collect(Schema::connection($this->getConnection())->getColumns($table));
 
-        $dates = $schemaColumns->filter(fn ($column) => in_array($column['type'], [
-            'date',
-            'datetime',
-            'timestamp',
-            'timestamp(6)',
-        ]))->pluck('name')->toArray();
+        // Timestamp precision varies by laravel-oci8 version, e.g. timestamp(6) on v12 and timestamp(0) on v13.
+        $dates = $schemaColumns->filter(
+            fn ($column) => preg_match('/^(date|datetime|timestamp(\(\d\))?)$/', (string) $column['type']) === 1
+        )->pluck('name')->toArray();
 
         $booleans = $schemaColumns->filter(
             fn ($column) => $column['nullable'] === false && $column['type'] === 'char' && $column['length'] === 1
@@ -125,7 +126,7 @@ class SQLLoader
             }
 
             if (in_array($column, $booleans)) {
-                $default = trim((string) $schemaColumns->where('name', $column)->first()['default']);
+                $default = trim((string) ($schemaColumns->firstWhere('name', $column)['default'] ?? ''));
                 $default = $default ?: "'0'"; // set value to 0 if default is empty since column is not nullable
                 $columns[$key] = "{$escapedColumn} \"DECODE(:{$column}, '', {$default}, :{$column})\"";
 

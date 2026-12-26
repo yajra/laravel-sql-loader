@@ -3,6 +3,7 @@
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 use Yajra\SQLLoader\SQLLoader;
 use Yajra\SQLLoader\TnsBuilder;
 
@@ -60,7 +61,7 @@ describe('SQL Loader', function () {
             $port = config('database.connections.oracle.port');
             $database = config('database.connections.oracle.database');
 
-            $controlFile = storage_path('app/users.ctl');
+            $controlFile = Storage::disk('local')->path('users.ctl');
 
             return str_contains((string) $process->command, "sqlldr userid={$username}/{$password}@{$host}:{$port}/{$database} control={$controlFile}");
         });
@@ -77,7 +78,7 @@ describe('SQL Loader', function () {
 
         Process::assertRan(function (PendingProcess $process, ProcessResult $result) {
             $tns = TnsBuilder::make();
-            $controlFile = storage_path('app/users.ctl');
+            $controlFile = Storage::disk('local')->path('users.ctl');
 
             return str_contains((string) $process->command, "sqlldr userid={$tns} control={$controlFile}");
         });
@@ -95,7 +96,7 @@ describe('SQL Loader', function () {
 
         Process::assertRan(function (PendingProcess $process, ProcessResult $result) {
             $tns = TnsBuilder::make();
-            $controlFile = storage_path('app/users.ctl');
+            $controlFile = Storage::disk('local')->path('users.ctl');
 
             return str_contains((string) $process->command, "sqlldr userid={$tns} control={$controlFile}");
         });
@@ -117,7 +118,7 @@ describe('SQL Loader', function () {
             $host = config('database.connections.mysql.host');
             $port = config('database.connections.mysql.port');
             $database = config('database.connections.mysql.database');
-            $controlFile = storage_path('app/users.ctl');
+            $controlFile = Storage::disk('local')->path('users.ctl');
 
             return str_contains((string) $process->command, "sqlldr userid={$username}/{$password}@{$host}:{$port}/{$database} control={$controlFile}");
         });

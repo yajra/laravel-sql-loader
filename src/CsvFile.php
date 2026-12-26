@@ -134,6 +134,6 @@ final class CsvFile
             return [];
         }
 
-        return array_map(fn ($header) => str_replace(["\r", "\n"], '', $header), $headers);
+        return array_map(fn ($header) => str_replace(["\r", "\n"], '', $header ?? ''), $headers);
     }
 }
